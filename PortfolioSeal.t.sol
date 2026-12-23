@@ -3,8 +3,8 @@ pragma solidity 0.8.27;
 
 import {Test} from "forge-std/Test.sol";
 import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
-import {PortfolioSeal} from "../src/PortfolioSeal.sol";
-import {IPortfolioSeal} from "../src/IPortfolioSeal.sol";
+import {PortfolioSeal} from "../src/attest/PortfolioSeal.sol";
+import {IPortfolioSeal} from "../src/attest/IPortfolioSeal.sol";
 
 /// @dev Sorted-pair Merkle tree accepted by OZ MerkleProof. An odd node is promoted unchanged.
 library Tree {
@@ -561,6 +561,90 @@ function test_Publish_StaleRetryRestoresOldData() public {
         2
     );
 }
+
+
+
+
+function test_Admin_OldPublisherLosesAccessAfterRotation() public {
+    address newPublisher = makeAddr("newPublisher");
+
+    // Only the owner can rotate the publisher.
+    vm.prank(owner);
+    ps.setTenant(T, newPublisher, inst);
+
+    // Previous publisher must no longer be authorized.
+    vm.prank(pub);
+    vm.expectRevert(
+        abi.encodeWithSelector(
+            IPortfolioSeal.NotPublisher.selector,
+            T
+        )
+    );
+    ps.publish(
+        T,
+        DAY,
+        _content(1).book,
+        _content(1).receipts,
+        _content(1).figures,
+        _content(1).code,
+        10,
+        2
+    );
+
+    // New publisher can publish successfully.
+    _publishAs(newPublisher, T, DAY, _content(1));
+
+    assertEq(ps.sealCount(T, DAY), 1);
+}
+
+
+
+function test_Admin_OldOwnerCannotConfigureTenantAfterTransfer() public {
+    address newOwner = makeAddr("newOwner");
+    bytes32 anotherTenant = keccak256("anotherTenant");
+
+    vm.prank(owner);
+    ps.transferOwnership(newOwner);
+
+    vm.prank(newOwner);
+    ps.acceptOwnership();
+
+    vm.prank(owner);
+    vm.expectRevert(
+        abi.encodeWithSelector(
+            Ownable.OwnableUnauthorizedAccount.selector,
+            owner
+        )
+    );
+    ps.setTenant(anotherTenant, pub, inst);
+}
+
+function test_Admin_PublisherCannotConfigureTenant() public {
+    bytes32 anotherTenant = keccak256("anotherTenant");
+
+    vm.prank(pub);
+    vm.expectRevert(
+        abi.encodeWithSelector(
+            Ownable.OwnableUnauthorizedAccount.selector,
+            pub
+        )
+    );
+    ps.setTenant(anotherTenant, pub, inst);
+}
+
+function test_Admin_InstitutionCannotConfigureTenant() public {
+    bytes32 anotherTenant = keccak256("anotherTenant");
+
+    vm.prank(inst);
+    vm.expectRevert(
+        abi.encodeWithSelector(
+            Ownable.OwnableUnauthorizedAccount.selector,
+            inst
+        )
+    );
+    ps.setTenant(anotherTenant, pub, inst);
+}
+
 
 }
 
